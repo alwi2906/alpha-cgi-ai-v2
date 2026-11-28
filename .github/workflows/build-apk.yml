@@ -1,0 +1,58 @@
+name: Build ALPHA CGI AI APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Check project files
+        run: |
+          pwd
+          ls -la
+          ls -la lib
+          test -f pubspec.yaml
+          test -f lib/main.dart
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Android project
+        run: |
+          flutter create \
+            --platforms=android \
+            --project-name=alpha_cgi_ai_v2 \
+            --org=com.alphacgiai \
+            .
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALPHA-CGI-AI-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          
