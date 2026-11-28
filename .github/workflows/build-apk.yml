@@ -1,3 +1,4 @@
+
 name: Build ALPHA CGI AI APK
 
 on:
@@ -46,6 +47,29 @@ jobs:
             --project-name=alpha_cgi_ai_v2 \
             --org=com.alphacgiai \
             .
+
+      - name: Ensure internet permission
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+
+          permission = '    <uses-permission android:name="android.permission.INTERNET"/>'
+
+          if "android.permission.INTERNET" not in content:
+              content = re.sub(
+                  r'(<manifest\b[^>]*>)',
+                  r'\1\n' + permission,
+                  content,
+                  count=1
+              )
+              path.write_text(content)
+
+          print("INTERNET permission is configured.")
+          PY
 
       - name: Build APK
         run: flutter build apk --release
