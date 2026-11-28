@@ -73,7 +73,9 @@ jobs:
 
       - name: Build APK
         run: flutter build apk --release
-
+      - name: Verify release internet permission
+        run: |
+          find build/app/intermediates -name AndroidManifest.xml -print -exec grep -n "android.permission.INTERNET" {} \;
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
