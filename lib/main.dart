@@ -1,7 +1,12 @@
 
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+
+const String serverUrl =
+    'https://alpha-cgi-ai-server.chunayah1.workers.dev';
 
 void main() {
   runApp(const AlphaCgiApp());
@@ -37,13 +42,13 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  final TextEditingController promptController =
-      TextEditingController();
-
-  final ImagePicker picker = ImagePicker();
+  final promptController = TextEditingController();
+  final picker = ImagePicker();
 
   File? selectedImage;
+  String? generatedImage;
   String selectedFeature = 'Text to Image';
+  bool isGenerating = false;
 
   final List<Map<String, dynamic>> features = [
     {'name': 'Text to Image', 'icon': Icons.image_outlined},
@@ -55,47 +60,88 @@ class _HomePageState extends State<HomePage> {
   ];
 
   Future<void> pickImage() async {
-    try {
-      final XFile? image = await picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
-      );
+    final image = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
 
-      if (image != null && mounted) {
-        setState(() {
-          selectedImage = File(image.path);
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal membuka galeri foto.'),
-          ),
-        );
-      }
+    if (image != null && mounted) {
+      setState(() {
+        selectedImage = File(image.path);
+      });
     }
   }
 
-  void generateContent() {
+  Future<void> generateContent() async {
     final prompt = promptController.text.trim();
 
-    if (prompt.isEmpty && selectedImage == null) {
+    if (prompt.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Masukkan deskripsi atau pilih foto dahulu.'),
+          content: Text('Masukkan deskripsi terlebih dahulu.'),
         ),
       );
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Tampilan siap. Mesin AI akan dihubungkan pada tahap berikutnya.',
+    if (selectedFeature != 'Text to Image') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Saat ini fitur Text to Image yang sudah terhubung.',
+          ),
         ),
-      ),
-    );
+      );
+      return;
+    }
+
+    setState(() {
+      isGenerating = true;
+      generatedImage = null;
+    });
+
+    try {
+      final response = await http.post(
+        Uri.parse('$serverUrl/image'),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'prompt': prompt,
+        }),
+      ).timeout(const Duration(seconds: 180));
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode != 200 ||
+          data['success'] != true ||
+          data['dataURI'] == null) {
+        throw Exception(
+          data['error'] ?? 'Gagal menghasilkan gambar.',
+        );
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        generatedImage = data['dataURI'];
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Terjadi kesalahan: $e'),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isGenerating = false;
+        });
+      }
+    }
   }
 
   Widget sectionTitle(String title) {
@@ -135,10 +181,10 @@ class _HomePageState extends State<HomePage> {
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            onPressed: () {},
-            icon: const Icon(Icons.account_circle_outlined),
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: 16),
+            child: Icon(Icons.account_circle_outlined),
           ),
         ],
       ),
@@ -159,8 +205,6 @@ class _HomePageState extends State<HomePage> {
                       Color(0xFF151A35),
                       Color(0xFF101522),
                     ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
                   ),
                 ),
                 child: const Column(
@@ -264,8 +308,7 @@ class _HomePageState extends State<HomePage> {
                 controller: promptController,
                 maxLines: 4,
                 decoration: InputDecoration(
-                  hintText:
-                      'Describe the CGI image or video you want to create...',
+                  hintText: 'Describe the CGI image you want...',
                   filled: true,
                   fillColor: const Color(0xFF151925),
                   border: OutlineInputBorder(
@@ -284,9 +327,6 @@ class _HomePageState extends State<HomePage> {
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 50),
                   foregroundColor: const Color(0xFFC4B5FD),
-                  side: const BorderSide(
-                    color: Color(0xFF65518F),
-                  ),
                 ),
               ),
 
@@ -301,15 +341,6 @@ class _HomePageState extends State<HomePage> {
                     fit: BoxFit.cover,
                   ),
                 ),
-                TextButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      selectedImage = null;
-                    });
-                  },
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Remove photo'),
-                ),
               ],
 
               const SizedBox(height: 22),
@@ -318,11 +349,23 @@ class _HomePageState extends State<HomePage> {
                 width: double.infinity,
                 height: 54,
                 child: FilledButton.icon(
-                  onPressed: generateContent,
-                  icon: const Icon(Icons.auto_awesome),
-                  label: const Text(
-                    'GENERATE WITH AI',
-                    style: TextStyle(
+                  onPressed:
+                      isGenerating ? null : generateContent,
+                  icon: isGenerating
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.auto_awesome),
+                  label: Text(
+                    isGenerating
+                        ? 'SEDANG MEMBUAT...'
+                        : 'GENERATE WITH AI',
+                    style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       letterSpacing: 1,
                     ),
@@ -336,6 +379,26 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
               ),
+
+              if (generatedImage != null) ...[
+                const SizedBox(height: 28),
+                sectionTitle('Your AI Creation'),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.memory(
+                    base64Decode(
+                      generatedImage!.split(',').last,
+                    ),
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Text(
+                        'Gambar tidak dapat ditampilkan.',
+                      );
+                    },
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 24),
               const Center(
